@@ -1,0 +1,68 @@
+/* Chart container */
+.chart-wrap {
+  position: relative;
+  width: 100%;
+  min-height: 196px;
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  height: 220px;
+  user-select: none;
+  outline: none;
+}
+
+.chart-svg:focus-visible {
+  outline: 2px solid var(--codex);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 30px;
+  left: 0;
+  background: var(--surface-4);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+  z-index: 10;
+}
+
+.chart-tooltip .tt-sub {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line-2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+.tt-acct-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tt-acct-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tt-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}

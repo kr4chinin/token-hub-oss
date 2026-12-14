@@ -1,0 +1,118 @@
+# Token Hub
+
+**Will your coding quota last until the next reset?** Track weekly balances across Claude, Codex, Antigravity and Grok. See when each account refills and how the answer changes if you double your pace.
+
+[Download v0.1.0](https://github.com/kr4chinin/token-hub-oss/releases/tag/v0.1.0) · [Connect your data](#connect-your-data) · [How forecasting works](#how-forecasting-works) · [MIT](LICENSE)
+
+![Dark dashboard with seven fictional accounts, recorded quota and upcoming weekly resets](docs/images/overview.png)
+
+## Try it in a minute
+
+Use **Node.js 22+**. The server and UI have zero npm dependencies.
+
+```sh
+git clone https://github.com/kr4chinin/token-hub-oss.git
+cd token-hub-oss
+node server.mjs
+```
+
+Open [http://127.0.0.1:4318](http://127.0.0.1:4318). If you downloaded the ZIP, unzip it and run `node server.mjs` inside the extracted directory. Use `--port 4320` if the default port is busy. Stop with Ctrl+C.
+
+The default demo generates ten days of synthetic readings in memory. No sign-in, provider requests or disk history. Click a card, turn on **Accounts**, then switch from **Current pace** to **Double pace**. The solid line is the recorded example. The dashed line shows the new forecast. Focus the chart and use the arrow keys to inspect points.
+
+## Connect your data
+
+Start with a file outside the repository. This example uses your existing Codex CLI session. Only enable a CLI that you trust and have already signed in to.
+
+```sh
+mkdir -p ~/.config/token-hub
+```
+
+Save the following as `~/.config/token-hub/accounts.json`.
+
+```json
+{
+  "accounts": [
+    { "provider": "codex", "id": "Personal", "source": "cli" }
+  ]
+}
+```
+
+```sh
+node server.mjs --config ~/.config/token-hub/accounts.json
+```
+
+The server reads the file on startup and every five minutes. The page checks for updates every 30 seconds. Copy the entries you want from [example.json](example.json). Its CLI rows query the respective provider and its snapshot rows contain illustrative values. Remove examples before relying on the totals.
+
+| Provider | Optional local CLI | JSON snapshot |
+| --- | --- | --- |
+| Codex | [Codex app server](https://developers.openai.com/codex/app-server/) over stdio using `account/read` and `account/rateLimits/read` | Yes |
+| Grok | `grok usage --json` with `status`, `usedPercent` and optional ISO `resetsAt` | Yes |
+| Claude | Snapshot only | Yes |
+| Antigravity | Snapshot only | Separate `gemini` and `claude` objects |
+
+One CLI row per supported provider follows the currently signed-in account. Use a new alias when switching identities to keep the histories distinct. Third-party CLI formats and plan availability can change. A missing CLI, unavailable window or failed probe displays a dash. Other rows still work.
+
+### Feed a snapshot
+
+Use this format for a manual reading or have your own exporter atomically replace the file. Only use data you are authorized to access. An omitted `source` means `snapshot`.
+
+```json
+{
+  "accounts": [
+    { "provider": "claude", "id": "Studio", "weight": 1, "weeklyRemaining": 60, "fiveHourRemaining": 23 },
+    { "provider": "claude", "id": "Travel", "weight": 0.5, "weeklyRemaining": 80 },
+    { "provider": "antigravity", "id": "Lab", "gemini": { "weeklyRemaining": 81 }, "claude": { "weeklyRemaining": 24 } }
+  ]
+}
+```
+
+- Use 1–24 entries. Each `id` is a display alias unique within its provider. Start with a letter or digit and use up to 32 ASCII letters, digits, spaces, underscores or hyphens. Avoid names inherited from `Object.prototype`.
+- Enter **remaining** percentages from 0 to 100. Zero means empty. Missing weekly readings are excluded from both the balance and capacity. The five-hour window is shown separately.
+- Add an optional `resetAt` ISO timestamp with a timezone next to `weeklyRemaining`, inside each family for Antigravity. Replace expired snapshots with new readings. Without a reset time, a snapshot remains unchanged until you update it and the forecast assumes no refill.
+- `weight` defaults to 1 and may range from 0.01 to 100. It describes weekly capacity relative to your reference plan. Choose a reference separately for each provider. It is a manual estimate, independent of billing.
+
+## Read the numbers
+
+In the example above, Studio contributes 60 points and Travel contributes 40. **Baseline %** shows **100% of 150%** remaining. **Pool %** shows **67% of 100%**. Both describe the same balance. The account table always shows native percentages.
+
+For a plan you estimate has 2.5 times the reference capacity, set `"weight": 2.5`. A native reading of 64% then gives you 160% of a possible 250%. Quotas from different providers are never added together.
+
+![Light dashboard with Codex hourly consumption and rolling average](docs/images/drain.png)
+
+## How forecasting works
+
+Token Hub measures declines per account so one refill cannot erase another account’s spending. It prefers the last three hours, falls back to a longer observed average and finally estimates from the current weekly balance. Sparse or infrequently updated snapshots make that estimate less useful.
+
+The projection spends the account with the earliest known reset first, refills it on schedule and repeats known resets weekly. It ignores short-window throttles. **Half pace** and **Double pace** change only the simulation. The app never routes requests or switches accounts. Use this as a planning estimate, not a provider guarantee.
+
+<details>
+<summary>See the narrow layout with the Antigravity family selector</summary>
+
+<img src="docs/images/mobile.png" width="350" alt="Antigravity quota on a narrow screen">
+
+</details>
+
+## Local data and troubleshooting
+
+- Open the exact `127.0.0.1` URL on the same computer. The narrow layout works in a small window. The server does not provide remote access, authentication or TLS. Keep it off shared networks. See [SECURITY.md](SECURITY.md).
+- The **System** panel shows the local server process, sample count and collection mode. Demo readings represent one frozen example.
+- Configured runs keep up to 14 days of samples under `~/.local/share/token-hub-oss/`, keyed by a hash of the absolute config path. Stop the server before removing a history file. Moving your config starts a new history. Use one running instance per config.
+- If the chart is blank, check your CLI sign-in, your selected family and the snapshot date. An expired or invalid `resetAt` marks the snapshot unavailable. A new history needs multiple readings for measured drain.
+- Theme, scale and selected provider are stored in browser local storage. No analytics, external fonts or remote scripts.
+
+## Development
+
+Run `node --test`. Tests use synthetic inputs, a temporary directory and a loopback server. No provider accounts are required.
+
+| File | Responsibility |
+| --- | --- |
+| [readings.mjs](readings.mjs) and [codex.mjs](codex.mjs) | Validate aliases, read supported sources and produce normalized samples |
+| [server.mjs](server.mjs) | Sampling, local history and read-only HTTP endpoints |
+| [demo.mjs](demo.mjs) | Synthetic account timelines |
+| [public/charts.js](public/charts.js) | Weighted balances, simulation and interactive SVG charts |
+| [public/app.js](public/app.js) | Dashboard controls and per-account detail |
+
+To add an adapter, map its readings in `readings.mjs`, keep raw responses out of the overview and add a synthetic test for missing, empty and refilled windows. Keep credentials, local configuration, logs and real screenshots out of contributions.
+
+Inspired by [Theo’s quota dashboard notes](https://gist.github.com/t3dotgg/59a521d2ee8d70aaf90e280c175072af). Independent project. Provider names belong to their respective owners.

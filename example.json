@@ -1,0 +1,9 @@
+{
+  "accounts": [
+    { "provider": "codex", "id": "Personal", "source": "cli", "weight": 1 },
+    { "provider": "grok", "id": "Personal", "source": "cli" },
+    { "provider": "claude", "id": "Studio", "weeklyRemaining": 68, "fiveHourRemaining": 42 },
+    { "provider": "claude", "id": "Travel", "weight": 0.5, "weeklyRemaining": 30 },
+    { "provider": "antigravity", "id": "Lab", "gemini": { "weeklyRemaining": 81 }, "claude": { "weeklyRemaining": 24 } }
+  ]
+}

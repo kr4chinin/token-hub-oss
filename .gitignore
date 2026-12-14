@@ -1,0 +1,16 @@
+*
+!/.gitignore
+!/*.md
+!/LICENSE
+!/package.json
+!/example.json
+!/*.mjs
+!/public/
+!/public/*.html
+!/public/*.js
+!/public/*.css
+!/test/
+!/test/*.test.mjs
+!/docs/
+!/docs/images/
+!/docs/images/*.png
