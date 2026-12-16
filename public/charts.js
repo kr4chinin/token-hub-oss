@@ -98,6 +98,9 @@ export function extractHistorySeries(history, provider, agFamily = "claude", acc
     }
     if (!slice || !slice.capacity || slice.capacity <= 0) continue;
     const rows = slice.accounts || [];
+    // A status-line cache may be read repeatedly while Claude Code is idle.
+    // Duplicating its last reading would turn missing observations into idle time.
+    if (rows.length && rows.every(a => Number.isFinite(a.measuredAt) && a.measuredAt < h.ts - 300_000)) continue;
     const acctMap = Object.create(null), weights = Object.create(null), accountPct = Object.create(null);
     let cap = 0, rem = 0;
     for (const a of rows) {
@@ -359,7 +362,8 @@ export function buildPoolModel({ provider, accounts, history, nowMs, windowStart
 
   // Always include live `now` point so the recorded curve reaches Now cleanly
   const recordedAll = [...rawHist];
-  if (validActive.length > 0) {
+  const stale = accounts.length && accounts.every(a => Number.isFinite(a.measuredAt) && a.measuredAt < nowMs - 300_000);
+  if (validActive.length > 0 && !stale) {
     const last = recordedAll[recordedAll.length - 1];
     if (!last || last.cap !== capacity || nowMs - last.ts > 30_000) {
       recordedAll.push({ ts: nowMs, rem: Math.round(totalRemaining * 10) / 10, cap: capacity, accounts: liveAccountsMap, weights: liveWeights, isSyntheticNow: true });

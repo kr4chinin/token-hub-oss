@@ -5,15 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Token Hub · Quota overview</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/chart.css">
-  <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="./chart.css">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
 </head>
 <body>
   <header><div class="container row">
     <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linecap="round"><path d="M4 17v5m6-12v15m6-20v22m6-19v14m6-11v4"/></svg>Token Hub</div>
     <span id="status">Loading</span>
     <div class="push row">
+      <a id="repository" hidden href="https://github.com/kr4chinin/token-hub-oss">GitHub ↗</a>
       <button id="system" aria-expanded="false" aria-controls="metrics">System</button>
       <button id="theme" aria-label="Toggle light or dark theme"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
     </div>
@@ -29,7 +30,7 @@
     </div>
     <div id="cards"></div>
     <section id="details"></section>
-    <footer class="row"><span id="hint"></span><span class="push">Token Hub &nbsp; / &nbsp; v0.1.1</span></footer>
+    <footer class="row"><span id="hint"></span><span class="push">Token Hub &nbsp; / &nbsp; v0.2.0</span></footer>
   </main>
 </body>
 </html>

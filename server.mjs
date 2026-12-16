@@ -9,7 +9,7 @@ import { demo } from "./demo.mjs";
 import { collect, sample } from "./readings.mjs";
 
 const assets = new Map([
-  ["/", "index.html"], ["/app.js", "app.js"], ["/icons.js", "icons.js"],
+  ["/", "index.html"], ["/app.js", "app.js"], ["/icons.js", "icons.js"], ["/source.js", "source.js"],
   ["/charts.js", "charts.js"], ["/style.css", "style.css"], ["/chart.css", "chart.css"],
 ]);
 const mime = { html: "text/html", js: "text/javascript", css: "text/css" };

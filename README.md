@@ -2,7 +2,7 @@
 
 **Will your coding quota last until the next reset?** Track weekly balances across Claude, Codex, Antigravity and Grok. See when each account refills and how the answer changes if you double your pace.
 
-[Download v0.1.1](https://github.com/kr4chinin/token-hub-oss/releases/tag/v0.1.1) · [Connect your data](#connect-your-data) · [How forecasting works](#how-forecasting-works) · [MIT](LICENSE)
+[Try the interactive demo](https://kr4chinin.github.io/token-hub-oss/) · [Download v0.2.0](https://github.com/kr4chinin/token-hub-oss/releases/tag/v0.2.0) · [Connect your data](#connect-your-data) · [How forecasting works](#how-forecasting-works) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
 
 ![Dark dashboard with seven fictional accounts, recorded quota and upcoming weekly resets](docs/images/overview.png)
 
@@ -42,16 +42,49 @@ Save the following as `~/.config/token-hub/accounts.json`.
 node server.mjs --config ~/.config/token-hub/accounts.json
 ```
 
-The server reads the file on startup and every five minutes. The page checks for updates every 30 seconds. Copy the entries you want from [example.json](example.json). Its CLI rows query the respective provider and its snapshot rows contain illustrative values. Remove examples before relying on the totals.
+The server reads the file on startup and every five minutes. The page checks for updates every 30 seconds. Copy the entries you want from [example.json](example.json). Its CLI rows query the respective provider. The Claude status line needs the setup below. Snapshot rows contain illustrative values. Remove examples before relying on the totals.
 
 | Provider | Optional local CLI | JSON snapshot |
 | --- | --- | --- |
 | Codex | [Codex app server](https://developers.openai.com/codex/app-server/) over stdio using `account/read` and `account/rateLimits/read` | Yes |
 | Grok | `grok usage --json` with `status`, `usedPercent` and optional ISO `resetsAt` | Yes |
-| Claude | Snapshot only | Yes |
+| Claude | [Claude Code status line](#automatically-collect-claude-code-quotas) | Yes |
 | Antigravity | Snapshot only | Separate `gemini` and `claude` objects |
 
 One CLI row per supported provider follows the currently signed-in account. Use a new alias when switching identities to keep the histories distinct. Third-party CLI formats and plan availability can change. A missing CLI, unavailable window or failed probe displays a dash. Other rows still work.
+
+### Automatically collect Claude Code quotas
+
+Claude Code sends five-hour and weekly limits to its [status line](https://code.claude.com/docs/en/statusline) after a response that includes usage information. Each window is optional. Availability depends on your account and session.
+
+1. Add this row to the `accounts` array in your Token Hub config. Give each profile its own alias.
+
+   ```json
+   { "provider": "claude", "id": "Studio", "source": "statusline" }
+   ```
+
+2. In the repository directory run `node -p "require('node:path').resolve('claude-status.mjs')"`. Copy the printed path into the following snippet. Merge the `statusLine` field into your Claude Code user settings (`~/.claude/settings.json` on macOS and Linux). Keep your other settings. If you already have a status line, use the integration below instead.
+
+   ```json
+   {
+     "statusLine": {
+       "type": "command",
+       "command": "node \"/absolute/path/to/claude-status.mjs\" --id Studio"
+     }
+   }
+   ```
+
+3. Start a Claude Code session and use it normally. Once limits arrive, the status line shows the remaining percentages. Run Token Hub with `--config`. A running hub picks up the reading on its next five-minute refresh. Check the **Seen** time in the account row.
+
+The alias must match in both places. The helper uses the most recent valid reading until each window expires. Before the first reading the row shows **Waiting**. A blank update leaves previously observed windows intact. New readings replace the previous set. Use separate aliases for separate logins. The helper does not identify your account.
+
+**Keeping a custom status line.** If your existing script already reads the JSON into a shell variable named `input`, insert this line after reading stdin. Preserve the rest of your script and use your actual helper path.
+
+```sh
+printf '%s' "$input" | node "/absolute/path/to/claude-status.mjs" --id Studio >/dev/null || true
+```
+
+No API key or separate Claude login is needed. To disconnect, restore your previous status line and remove the matching row. You can also continue using a [manual snapshot](#feed-a-snapshot).
 
 ### Feed a snapshot
 
@@ -96,12 +129,14 @@ The projection spends the account with the earliest known reset first, refills i
 ## Local data and troubleshooting
 
 - Open the exact `127.0.0.1` URL on the same computer. The narrow layout works in a small window. The server does not provide remote access, authentication or TLS. Keep it off shared networks. See [SECURITY.md](SECURITY.md).
-- The **System** panel shows the local server process, sample count and collection mode. Demo readings represent one frozen example.
+- The local **System** panel shows the local server process, sample count and collection mode. Demo readings represent one frozen example.
 - Configured runs keep up to 14 days of samples under `~/.local/share/token-hub-oss/`, keyed by a hash of the absolute config path. Stop the server before removing a history file. Moving your config starts a new history. Use one running instance per config.
 - If the chart is blank, check your CLI sign-in, your selected family and the snapshot date. An expired or invalid `resetAt` marks the snapshot unavailable. A new history needs multiple readings for measured drain.
 - Theme, scale and selected provider are stored in browser local storage. No analytics, external fonts or remote scripts.
 
 ## Development
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for the test matrix and pull request checklist. The [hosted demo](https://kr4chinin.github.io/token-hub-oss/) uses synthetic readings generated at build time and shifted to your local clock. Its GitHub link replaces the local System panel.
 
 Run `node --test`. Tests use synthetic inputs, a temporary directory and a loopback server. No provider accounts are required.
 
@@ -109,6 +144,8 @@ Run `node --test`. Tests use synthetic inputs, a temporary directory and a loopb
 | --- | --- |
 | [readings.mjs](readings.mjs) and [codex.mjs](codex.mjs) | Validate aliases, read supported sources and produce normalized samples |
 | [server.mjs](server.mjs) | Sampling, local history and read-only HTTP endpoints |
+| [claude-status.mjs](claude-status.mjs) | Claude Code status line and filtered local cache |
+| [build-demo.mjs](build-demo.mjs) | Static Pages build with synthetic data |
 | [demo.mjs](demo.mjs) | Synthetic account timelines |
 | [public/charts.js](public/charts.js) | Weighted balances, simulation and interactive SVG charts |
 | [public/app.js](public/app.js) | Dashboard controls and per-account detail |

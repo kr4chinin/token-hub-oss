@@ -1,5 +1,6 @@
 import { asPoolPercentages, buildPoolModel, fmtDateRange, fmtDayTime, fmtDuration,
   fmtPct, fmtRate, mountQuotaChart } from "./charts.js";
+import { overview } from "./source.js";
 import { ICONS } from "./icons.js";
 
 const names = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", grok: "Grok" };
@@ -42,8 +43,10 @@ function account(a) {
   const weekly = ag ? a[family + "RemainingPct"] : left(a.seven_day_pct);
   const short = ag ? a[family + "5hRemainingPct"] : left(a.five_hour_pct);
   const reset = ag ? a[family + "ResetAt"] : a.seven_day_reset;
+  const label = a.source === "statusline" ? (a.measuredAt ? "Seen " + fmtDayTime(a.measuredAt) : "Waiting")
+    : a.source === "cli" ? "CLI" : "JSON";
   return `<div class="account">
-    <span>${escape(a.id)} <small>${data.demo ? "" : a.source === "cli" ? "CLI" : "JSON"}</small></span>
+    <span>${escape(a.id)} <small>${data.demo ? "" : label}</small></span>
     <span>${pct(100 * a.quotaWeight)}</span>${meter(short)}${meter(weekly)}
     <span>${reset ? fmtDuration(Date.parse(reset) - data.now) : "—"}</span></div>`;
 }
@@ -84,10 +87,12 @@ function render() {
     return { key, accounts: rows, model: scale === "pool" ? asPoolPercentages(raw) ?? raw : raw };
   });
   const { model, accounts: rows } = pools.find(pool => pool.key === selected);
+  $("repository").hidden = !data.hosted;
+  $("system").hidden = !!data.hosted;
   $("status").textContent = demo ? "Demo data" : "Local data";
-  $("summary").textContent = `${keys.length} providers · ${accounts.length} accounts · ${demo ? "Simulated history" :
+  $("summary").textContent = `${keys.length} provider${keys.length === 1 ? "" : "s"} · ${accounts.length} account${accounts.length === 1 ? "" : "s"} · ${demo ? "Simulated history" :
     "Sampled " + new Date(now).toLocaleTimeString("en-GB", {hour:"2-digit", minute:"2-digit"})}`;
-  $("metrics").innerHTML = stat("Server uptime", fmtDuration(data.uptime * 1000)) + stat("Process memory", data.memoryMB + " MB")
+  $("metrics").innerHTML = data.hosted ? "" : stat("Server uptime", fmtDuration(data.uptime * 1000)) + stat("Process memory", data.memoryMB + " MB")
     + stat("Samples", history.length.toLocaleString()) + stat("Collection", demo ? "Demo snapshot" : "Every 5 min");
   $("hint").textContent = scale === "pool" ? "100% = the full reporting pool. Each account shows its own balance."
     : "100% = one reference plan. Account balances use each plan’s own limits.";
@@ -107,7 +112,7 @@ function render() {
   <div class="row legend"><span>${mode === "drain" ? "Hourly burn" : "Recorded"}</span>
     <span>Projected</span>${mode === "remaining" && rows.length > 1 ? `<label><input id="overlay" type="checkbox" ${overlay ? "checked" : ""}> Accounts</label>` : ""}
     <small class="push">${fmtDateRange(windowStartMs, windowEndMs)}</small></div>`
-  : '<p>Weekly quota unavailable. Check the configured source or CLI sign-in.</p>'}
+  : '<p>Weekly quota unavailable. Check the source, CLI sign-in or Claude Code status line.</p>'}
   <div class="account labels"><span>Account</span><span>Baseline</span><span>5h left</span><span>7d left</span><span>Reset in</span></div>
   ${rows.map(account).join("")}`;
   $("pace").value = String(pace);
@@ -146,9 +151,7 @@ document.addEventListener("change", ({ target }) => {
 compact.addEventListener("change", render);
 async function refresh() {
   try {
-    const response = await fetch("/api/overview");
-    if (!response.ok) throw Error();
-    const next = await response.json();
+    const next = await overview();
     if (data?.now !== next.now || !$("metrics").hidden) {
       data = next;
       render();

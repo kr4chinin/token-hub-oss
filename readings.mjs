@@ -1,3 +1,4 @@
+import { readStatus } from "./claude-status.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { parseQuota, readCodexUsage } from "./codex.mjs";
@@ -40,7 +41,7 @@ async function probe(provider, now) {
 }
 
 // Validate the whole configuration before starting any CLI. Only aliases leave this module.
-export async function collect(config, now, read = probe) {
+export async function collect(config, now, read = probe, status = readStatus) {
   const rows = config?.accounts;
   if (!Array.isArray(rows) || !rows.length || rows.length > 24) throw Error("Expected 1 to 24 accounts");
   const keys = new Set();
@@ -49,7 +50,7 @@ export async function collect(config, now, read = probe) {
     if (!providers.includes(provider) || typeof id !== "string" ||
         !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,31}$/.test(id) || Object.hasOwn(Object.prototype, id) ||
         !Number.isFinite(weight) || weight < 0.01 || weight > 100 ||
-        !(source === "snapshot" || (source === "cli" && ["codex", "grok"].includes(provider)))) {
+        !(source === "snapshot" || (source === "statusline" && provider === "claude") || (source === "cli" && ["codex", "grok"].includes(provider)))) {
       throw Error("Invalid provider, alias, weight or source");
     }
     const key = provider + "/" + id;
@@ -70,8 +71,13 @@ export async function collect(config, now, read = probe) {
       return result;
     }
     let r;
-    try { r = source === "cli" ? await read(provider, now) : snapshot(row, now); }
+    try {
+      if (source === "statusline") r = await status(id, now);
+      else if (source === "cli") r = await read(provider, now);
+      else r = snapshot(row, now);
+    }
     catch { r = null; }
+    if (source === "statusline" && Number.isSafeInteger(r?.measuredAt)) result.measuredAt = r.measuredAt;
     if (provider === "codex" && source === "cli" && row.weight === undefined &&
         r?.planType?.toLowerCase() === "promax") result.quotaWeight = 2.5;
     const weekly = pct(r?.seven_day_pct), short = pct(r?.five_hour_pct);
@@ -87,7 +93,7 @@ export function sample(accounts, ts) {
     if (!group.length) continue;
     function slice(family) {
       const rows = group.map(a => ({
-        id: a.id, weight: a.quotaWeight, rem: family ? a[family + "RemainingPct"] : inverse(a.seven_day_pct),
+        id: a.id, measuredAt: a.measuredAt, weight: a.quotaWeight, rem: family ? a[family + "RemainingPct"] : inverse(a.seven_day_pct),
       })).filter(a => a.rem != null);
       return { capacity: rows.reduce((n, a) => n + 100 * a.weight, 0), accounts: rows };
     }

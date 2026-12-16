@@ -112,3 +112,5 @@ footer { margin:17px 0 24px; font-size:12px }
   .tools { gap:7px }
   .tools h2 svg { width:18px }
 }
+#repository { color:var(--ink-2); font-size:13px; font-weight:550; text-decoration:none }
+#repository:hover { color:var(--ink-1); text-decoration:underline }

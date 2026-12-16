@@ -97,7 +97,7 @@ test("demo is deterministic and the HTTP surface is read-only", async t => {
   await once(server, "listening");
   t.after(() => server.close());
   const get = (path, opts) => fetch("http://127.0.0.1:" + server.address().port + path, opts);
-  for (const path of ["/", "/app.js", "/style.css", "/charts.js", "/icons.js", "/chart.css", "/healthz"]) {
+  for (const path of ["/", "/app.js", "/source.js", "/style.css", "/charts.js", "/icons.js", "/chart.css", "/healthz"]) {
     const response = await get(path);
     assert.equal(response.status, 200, path);
     await response.text();
