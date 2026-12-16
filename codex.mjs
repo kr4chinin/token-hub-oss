@@ -52,7 +52,7 @@ export function readCodexUsage(bin, timeoutMs = 10_000) {
         finish({ plan: account.planType, limits: reply.result });
       }
     });
-    send(1, "initialize", { clientInfo: { name: "token_hub", title: "Token Hub", version: "0.2.0" } });
+    send(1, "initialize", { clientInfo: { name: "token_hub", title: "Token Hub", version: "0.3.0" } });
   });
 }
 

@@ -3,7 +3,8 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { parseQuota, readCodexUsage } from "./codex.mjs";
 
-export const providers = ["claude", "codex", "antigravity", "grok"];
+import { providers, validateAccounts, monthly, monthlyBalance, balance } from "./public/providers.js";
+export { providers };
 const execute = promisify(execFile);
 const pct = n => Number.isFinite(n) && n >= 0 && n <= 100 ? n : null;
 const inverse = n => pct(n) == null ? null : 100 - n;
@@ -11,6 +12,11 @@ const inverse = n => pct(n) == null ? null : 100 - n;
 function reset(value, now) {
   if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) return null;
   return Date.parse(value) > now ? new Date(value).toISOString() : null;
+}
+
+function incomplete(row, now) {
+  return row == null || (row.resetAt != null && !reset(row.resetAt, now)) ||
+    pct(row.weeklyRemaining) == null || (row.fiveHourRemaining != null && pct(row.fiveHourRemaining) == null);
 }
 
 function snapshot(row, now) {
@@ -40,28 +46,27 @@ async function probe(provider, now) {
   return parseGrok(stdout, now);
 }
 
-// Validate the whole configuration before starting any CLI. Only aliases leave this module.
+// Validate the whole configuration before starting any CLI. Only normalized fields leave this module.
 export async function collect(config, now, read = probe, status = readStatus) {
   const rows = config?.accounts;
-  if (!Array.isArray(rows) || !rows.length || rows.length > 24) throw Error("Expected 1 to 24 accounts");
-  const keys = new Set();
-  for (const row of rows) {
-    const { provider, id, source = "snapshot", weight = 1 } = row ?? {};
-    if (!providers.includes(provider) || typeof id !== "string" ||
-        !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{0,31}$/.test(id) || Object.hasOwn(Object.prototype, id) ||
-        !Number.isFinite(weight) || weight < 0.01 || weight > 100 ||
-        !(source === "snapshot" || (source === "statusline" && provider === "claude") || (source === "cli" && ["codex", "grok"].includes(provider)))) {
-      throw Error("Invalid provider, alias, weight or source");
-    }
-    const key = provider + "/" + id;
-    if (keys.has(key) || (source === "cli" && keys.has(provider))) throw Error("Duplicate alias or CLI");
-    keys.add(key);
-    if (source === "cli") keys.add(provider);
-  }
+  validateAccounts(rows);
   return Promise.all(rows.map(async row => {
     const { provider, id, source = "snapshot", weight = 1 } = row;
     const result = { provider, id, source, quotaWeight: weight };
+    if (source === "cli" && provider === "codex" && row.weight === undefined) result.autoWeight = true;
+    if (monthly(provider)) {
+      const at = reset(row.resetAt, now);
+      const rem = row.resetAt != null && !at ? null : monthlyBalance(row);
+      if (rem == null) result.incomplete = true;
+      if (rem != null && row.monthlyRemaining == null) {
+        result.budget = row.budget;
+        result.spent = row.spent;
+      }
+      return { ...result, probe_ok: rem != null, monthlyRemaining: rem, monthlyResetAt: at };
+    }
     if (provider === "antigravity") {
+      const slots = [row.gemini, row.claude].filter(slot => slot != null);
+      if (!slots.length || slots.some(slot => incomplete(slot, now))) result.incomplete = true;
       for (const family of ["gemini", "claude"]) {
         const r = snapshot(row[family], now);
         result[family + "RemainingPct"] = inverse(r.seven_day_pct);
@@ -70,6 +75,7 @@ export async function collect(config, now, read = probe, status = readStatus) {
       }
       return result;
     }
+    if (source === "snapshot" && incomplete(row, now)) result.incomplete = true;
     let r;
     try {
       if (source === "statusline") r = await status(id, now);
@@ -93,7 +99,7 @@ export function sample(accounts, ts) {
     if (!group.length) continue;
     function slice(family) {
       const rows = group.map(a => ({
-        id: a.id, measuredAt: a.measuredAt, weight: a.quotaWeight, rem: family ? a[family + "RemainingPct"] : inverse(a.seven_day_pct),
+        id: a.id, measuredAt: a.measuredAt, weight: a.quotaWeight, rem: balance(a, family),
       })).filter(a => a.rem != null);
       return { capacity: rows.reduce((n, a) => n + 100 * a.weight, 0), accounts: rows };
     }

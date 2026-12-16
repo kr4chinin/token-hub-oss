@@ -1,3 +1,4 @@
+import { monthly, balance, refill } from "./providers.js";
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const WEEK_MS = 7 * DAY_MS;
@@ -163,19 +164,29 @@ function computeBurnRate(recordedPts, activeAccounts, nowMs, burnWindowHours) {
     return { rate: full.rate, source: "history", label, suffix: "hist avg" };
   }
 
-  // Tier 3: add each account's weekly average in baseline points/hour.
+  // Estimate pace from the elapsed portion of the current billing period.
   let avgRate = 0;
   for (const a of activeAccounts) {
     if (a.rem === null || a.rem === undefined) continue;
     const used = Math.max(0, a.cap - a.rem);
-    let elapsedH = 84; // half week fallback if reset not started
+    const durationH = a.monthly ? (a.resetMs ? (a.resetMs - shiftMonth(a.resetMs, -1)) / HOUR_MS : 720) : 168;
+    let elapsedH = durationH / 2;
     if (a.resetMs && a.resetMs > nowMs) {
       const remTimeH = (a.resetMs - nowMs) / HOUR_MS;
-      elapsedH = Math.max(1, Math.min(168, 168 - remTimeH));
+      if (remTimeH <= durationH) elapsedH = Math.max(1, durationH - remTimeH);
     }
     avgRate += used / elapsedH;
   }
-  return { rate: avgRate, source: "7d-avg", label: `Burn, last ${burnWindowHours}h`, suffix: "7d avg" };
+  const cycle = activeAccounts.some(a => a.monthly) ? "month" : "7d";
+  return { rate: avgRate, source: cycle + "-avg", label, suffix: cycle + " avg" };
+}
+
+function shiftMonth(ms, delta, day = new Date(ms).getUTCDate()) {
+  const d = new Date(ms);
+  d.setUTCMonth(d.getUTCMonth() + delta, 1);
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, last));
+  return d.getTime();
 }
 
 /**
@@ -187,6 +198,8 @@ function simulateProjection(activeAccounts, nowMs, simEndMs, ratePerHour) {
     .map((a) => ({
       id: a.id,
       cap: a.cap,
+      monthly: a.monthly,
+      anchorDay: a.monthly && a.resetMs ? new Date(a.resetMs).getUTCDate() : undefined,
       rem: Math.max(0, Math.min(a.cap, a.rem)),
       resetMs: a.resetMs && a.resetMs > nowMs ? a.resetMs : Infinity,
       fiveHourRem: a.fiveHourRem,
@@ -263,7 +276,7 @@ function simulateProjection(activeAccounts, nowMs, simEndMs, ratePerHour) {
         const d = Math.max(0, a.cap - a.rem);
         totalDelta += d;
         a.rem = a.cap;
-        a.resetMs += WEEK_MS;
+        a.resetMs = a.monthly ? shiftMonth(a.resetMs, 1, a.anchorDay) : a.resetMs + WEEK_MS;
         inOutage = false;
         didReset = true;
       }
@@ -337,6 +350,10 @@ export function buildPoolModel({ provider, accounts, history, nowMs, windowStart
           fiveHourResetMs: null,
         };
       }
+      if (monthly(provider)) return {
+        id: a.id, monthly: true, weight: a.quotaWeight ?? 1, rem: balance(a),
+        resetMs: refill(a) ? Date.parse(refill(a)) : null,
+      };
       const used = a.probe_ok ? a.seven_day_pct : null;
       const fhUsed = a.probe_ok ? a.five_hour_pct : null;
       return {
@@ -372,7 +389,7 @@ export function buildPoolModel({ provider, accounts, history, nowMs, windowStart
 
   const burn = computeBurnRate(recordedAll, validActive, nowMs, burnWindowHours);
   const effectiveBurn = burn.rate * futureMult;
-  const simEndMs = Math.max(windowEndMs, nowMs + 10.5 * DAY_MS);
+  const simEndMs = Math.max(windowEndMs, nowMs + (monthly(provider) ? 32 : 10.5) * DAY_MS);
   const projection = simulateProjection(validActive, nowMs, simEndMs, effectiveBurn);
   const drain = computeDrainSeries(recordedAll, windowStartMs, nowMs, burnWindowHours);
 
@@ -568,6 +585,7 @@ export function mountQuotaChart(container, cfg) {
     const firstMidnight = new Date(windowStartMs);
     firstMidnight.setHours(0, 0, 0, 0);
 
+    const pointTime = ts => Math.abs(ts - nowMs) >= WEEK_MS ? fmtMonthDay(ts) : fmtDayTime(ts);
     const dayPx = (DAY_MS / (windowEndMs - windowStartMs)) * plotW;
     const stepDays = Math.max(1, Math.ceil(52 / dayPx));
     let dayIdx = 0;
@@ -592,7 +610,7 @@ export function mountQuotaChart(container, cfg) {
               "font-size": "11",
               "font-family": "var(--font-sans)",
             },
-            fmtDayShort(d)
+            monthly(model.provider) ? fmtMonthDay(d) : fmtDayShort(d)
           )
         );
       }
@@ -879,7 +897,7 @@ export function mountQuotaChart(container, cfg) {
           elSvg("circle", { cx: ex, cy: ey, r: 4.5, fill: surface1, stroke: ink1, "stroke-width": 1.6 })
         );
         const flipRight = ex - pad.left < 122;
-        const label = isNarrow ? "Empty" : `Empty ${fmtDayTime(et)}`;
+        const label = isNarrow ? "Empty" : `Empty ${pointTime(et)}`;
         const width = label.length * 6.8;
         const x1 = flipRight ? ex + 8 : ex - 8 - width;
         const box = { x1, x2: x1 + width, y1: ey - 23, y2: ey - 5 };
@@ -999,8 +1017,8 @@ export function mountQuotaChart(container, cfg) {
       hoverDot.setAttribute("cy", cy.toFixed(1));
 
       const mainLine = isDrain
-        ? `${fmtDayTime(s.ts)} · ${fmtRate(s.val)} · ${s.kind}`
-        : `${fmtDayTime(s.ts)} · ${fmtPct(s.val)} left · ${s.kind}${s.resetDelta ? ` · +${fmtPct(s.resetDelta)} reset` : ""}`;
+        ? `${pointTime(s.ts)} · ${fmtRate(s.val)} · ${s.kind}`
+        : `${pointTime(s.ts)} · ${fmtPct(s.val)} left · ${s.kind}${s.resetDelta ? ` · +${fmtPct(s.resetDelta)} reset` : ""}`;
 
       let subHtml = "";
       if (!isDrain && showAccounts && s.accounts && Object.keys(s.accounts).length > 0) {

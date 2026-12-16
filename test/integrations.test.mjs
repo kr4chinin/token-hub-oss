@@ -93,7 +93,7 @@ test("Pages serves a closed list of relative assets with only generated data", a
   await buildDemo(site);
   await assert.rejects(buildDemo(site), { code: "EEXIST" });
   const files = await readdir(site);
-  assert.deepEqual(files.sort(), ["app.js", "chart.css", "charts.js", "icons.js", "index.html", "source.js", "style.css"]);
+  assert.deepEqual(files.sort(), ["app.js", "chart.css", "charts.js", "icons.js", "index.html", "providers.js", "source.js", "style.css", "workspace.css", "workspace.js"]);
   for (const name of files) {
     const text = await readFile(join(site, name), "utf8");
     assert.doesNotMatch(text, /fetch\(|\/api\/overview|127\.0\.0\.1|node:child_process|(?:src|href)="\//);
@@ -102,8 +102,8 @@ test("Pages serves a closed list of relative assets with only generated data", a
   const data = await overview();
   assert.equal(data.hosted, true);
   assert.equal(data.demo, true);
-  assert.equal(data.accounts.length, 7);
+  assert.equal(data.accounts.length, 9);
   assert.equal(data.history.at(-1).ts, data.now);
   assert.ok(data.accounts.every(a => a.source === "snapshot"));
-  assert.ok(data.accounts.every(a => Date.parse(a.seven_day_reset ?? a.geminiResetAt) > data.now));
+  assert.ok(data.accounts.every(a => Date.parse(a.seven_day_reset ?? a.geminiResetAt ?? a.monthlyResetAt) > data.now));
 });

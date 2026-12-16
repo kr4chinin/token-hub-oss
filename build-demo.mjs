@@ -7,7 +7,7 @@ import { demo } from "./demo.mjs";
 // The live HTTP client is replaced at build time, including its API URL.
 export async function buildDemo(dir) {
   await mkdir(dir);
-  for (const file of ["index.html", "style.css", "chart.css", "icons.js", "app.js", "charts.js"]) {
+  for (const file of ["index.html", "style.css", "chart.css", "icons.js", "app.js", "charts.js", "workspace.css", "providers.js", "workspace.js"]) {
     await copyFile(new URL("./public/" + file, import.meta.url), join(dir, file));
   }
   const epoch = Date.UTC(2026, 0, 1);
@@ -19,7 +19,7 @@ export async function overview() {
   const data = ${JSON.stringify(example)};
   for (const point of data.history) point.ts += shift;
   for (const account of data.accounts) {
-    for (const key of ["seven_day_reset", "geminiResetAt", "claudeResetAt"]) {
+    for (const key of ["monthlyResetAt", "seven_day_reset", "geminiResetAt", "claudeResetAt"]) {
       if (account[key]) account[key] = new Date(Date.parse(account[key]) + shift).toISOString();
     }
   }

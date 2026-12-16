@@ -1,9 +1,11 @@
 import { asPoolPercentages, buildPoolModel, fmtDateRange, fmtDayTime, fmtDuration,
-  fmtPct, fmtRate, mountQuotaChart } from "./charts.js";
+  fmtPct, fmtRate, fmtMonthDay, mountQuotaChart } from "./charts.js";
 import { overview } from "./source.js";
 import { ICONS } from "./icons.js";
 
-const names = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", grok: "Grok" };
+import { names, monthly, balance, refill, initialFamily } from "./providers.js";
+import { workspace } from "./workspace.js";
+
 const $ = id => document.getElementById(id);
 const day = 86400000;
 const compact = matchMedia("(max-width: 670px)");
@@ -14,7 +16,7 @@ const stat = (name, value) => `<div><small>${name}</small><strong>${value}</stro
 const setting = key => { try { return localStorage.getItem(key); } catch { return null; } };
 function save(key, value) { try { localStorage.setItem(key, value); } catch {} }
 let scale = setting("scale") === "pool" ? "pool" : "base";
-let selected = setting("provider"), mode = "remaining", family = "gemini", overlay = false;
+let selected = setting("provider"), mode = "remaining", family = null, overlay = false;
 let data, dispose, pace = 1;
 document.documentElement.dataset.theme = setting("theme") === "light" ? "light" : "dark";
 
@@ -29,7 +31,7 @@ function card({ key, accounts, model }) {
     <span class="row">${ICONS[key]} ${names[key]}<small class="push">${count} ${count === 1 ? "account" : "accounts"}</small></span>
     <span class="amount">${valid ? pct(totalRemaining) : "—"}<small>${valid ? " / " + pct(capacity) : ""}</small></span>
     ${bar(valid ? 100 * totalRemaining / capacity : 0)}
-    <small>${valid ? caption : "No weekly reading"}</small>
+    <small>${valid ? caption : "No reading"}</small>
   </button>`;
 }
 function bar(value) {
@@ -40,17 +42,18 @@ function meter(value) {
 }
 function account(a) {
   const ag = a.provider === "antigravity";
-  const weekly = ag ? a[family + "RemainingPct"] : left(a.seven_day_pct);
+  const remaining = balance(a, family);
   const short = ag ? a[family + "5hRemainingPct"] : left(a.five_hour_pct);
-  const reset = ag ? a[family + "ResetAt"] : a.seven_day_reset;
+  const reset = refill(a, family);
   const label = a.source === "statusline" ? (a.measuredAt ? "Seen " + fmtDayTime(a.measuredAt) : "Waiting")
     : a.source === "cli" ? "CLI" : "JSON";
   return `<div class="account">
     <span>${escape(a.id)} <small>${data.demo ? "" : label}</small></span>
-    <span>${pct(100 * a.quotaWeight)}</span>${meter(short)}${meter(weekly)}
+    <span>${pct(100 * a.quotaWeight)}</span>${monthly(a.provider) ? `<span>${reset ? fmtMonthDay(Date.parse(reset)) : "—"}</span>` : meter(short)}${meter(remaining)}
     <span>${reset ? fmtDuration(Date.parse(reset) - data.now) : "—"}</span></div>`;
 }
 function stats(m) {
+  const when = ts => ts - data.now >= 7 * day ? fmtMonthDay(ts) : fmtDayTime(ts);
   const { nextReset, poolEmptyAt } = m.projection;
   const rate = m.burn.source === "recorded" ? "Last 3 hours" : m.burn.source === "history" ? "History average" : "Estimated pace";
   if (mode === "drain") {
@@ -60,25 +63,26 @@ function stats(m) {
   }
   return stat("Remaining", pct(m.totalRemaining) + " of " + pct(m.capacity))
     + stat(rate, fmtRate(m.burn.rate))
-    + stat("Next reset", nextReset ? fmtDayTime(nextReset.resetMs) : "Unknown")
+    + stat("Next reset", nextReset ? when(nextReset.resetMs) : "Unknown")
     + stat("Projected empty", poolEmptyAt === data.now ? "Empty now" :
-      poolEmptyAt ? fmtDayTime(poolEmptyAt) : "Beyond 10 days");
+      poolEmptyAt ? when(poolEmptyAt) : monthly(m.provider) ? "Beyond 32 days" : "Beyond 10 days");
 }
+const shell = workspace({ render, choose: (provider, group) => {
+  selected = provider;
+  if (group) family = group;
+  save("provider", provider);
+}});
+
 function render() {
   dispose?.();
-  if (!data) {
-    $("summary").textContent = "Readings unavailable. Check the server and configuration.";
-    $("cards").replaceChildren();
-    $("details").replaceChildren();
-    $("metrics").replaceChildren();
-    $("status").textContent = "Offline";
-    return;
-  }
+  dispose = null;
+  if (!shell.show(data)) return;
   const { now, history, accounts, demo } = data;
+  family ??= initialFamily(accounts);
   const keys = Object.keys(names).filter(key => accounts.some(a => a.provider === key));
   if (!keys.includes(selected)) selected = keys[0];
   const past = mode === "drain" ? (compact.matches ? 2 : 5) : (compact.matches ? 2 : 5.5);
-  const future = mode === "drain" ? 0.75 : (compact.matches ? 3 : 7.5);
+  const future = mode === "drain" ? 0.75 : monthly(selected) ? 32 : compact.matches ? 3 : 7.5;
   const windowStartMs = now - past * day, windowEndMs = now + future * day;
   const pools = keys.map(key => {
     const rows = accounts.filter(a => a.provider === key);
@@ -87,16 +91,12 @@ function render() {
     return { key, accounts: rows, model: scale === "pool" ? asPoolPercentages(raw) ?? raw : raw };
   });
   const { model, accounts: rows } = pools.find(pool => pool.key === selected);
-  $("repository").hidden = !data.hosted;
-  $("system").hidden = !!data.hosted;
-  $("status").textContent = demo ? "Demo data" : "Local data";
   $("summary").textContent = `${keys.length} provider${keys.length === 1 ? "" : "s"} · ${accounts.length} account${accounts.length === 1 ? "" : "s"} · ${demo ? "Simulated history" :
     "Sampled " + new Date(now).toLocaleTimeString("en-GB", {hour:"2-digit", minute:"2-digit"})}`;
-  $("metrics").innerHTML = data.hosted ? "" : stat("Server uptime", fmtDuration(data.uptime * 1000)) + stat("Process memory", data.memoryMB + " MB")
-    + stat("Samples", history.length.toLocaleString()) + stat("Collection", demo ? "Demo snapshot" : "Every 5 min");
   $("hint").textContent = scale === "pool" ? "100% = the full reporting pool. Each account shows its own balance."
     : "100% = one reference plan. Account balances use each plan’s own limits.";
   document.querySelectorAll("[data-scale]").forEach(el => el.setAttribute("aria-pressed", el.dataset.scale === scale));
+  $("cards").dataset.count = keys.length;
   $("cards").innerHTML = pools.map(card).join("");
   $("details").style.setProperty("--accent", `var(--${selected})`);
   $("details").innerHTML = `<div class="row tools">
@@ -112,8 +112,8 @@ function render() {
   <div class="row legend"><span>${mode === "drain" ? "Hourly burn" : "Recorded"}</span>
     <span>Projected</span>${mode === "remaining" && rows.length > 1 ? `<label><input id="overlay" type="checkbox" ${overlay ? "checked" : ""}> Accounts</label>` : ""}
     <small class="push">${fmtDateRange(windowStartMs, windowEndMs)}</small></div>`
-  : '<p>Weekly quota unavailable. Check the source, CLI sign-in or Claude Code status line.</p>'}
-  <div class="account labels"><span>Account</span><span>Baseline</span><span>5h left</span><span>7d left</span><span>Reset in</span></div>
+  : '<p>Quota unavailable. Check the source, CLI sign-in or Claude Code status line.</p>'}
+  <div class="account labels"><span>Account</span><span>Baseline</span><span>${monthly(selected) ? "Reset date" : "5h left"}</span><span>${monthly(selected) ? "Month" : "7d"} left</span><span>Reset in</span></div>
   ${rows.map(account).join("")}`;
   $("pace").value = String(pace);
   if ($("family")) $("family").value = family;
@@ -124,6 +124,8 @@ function render() {
 document.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
+  if (button.id === "retry") { refresh(); return; }
+  if (button.id !== "theme" && !button.closest("#quota")) return;
   const { provider, mode: next, scale: unit } = button.dataset;
   if (provider) { selected = provider; save("provider", provider); }
   if (next) mode = next;
@@ -133,15 +135,11 @@ document.addEventListener("click", event => {
     root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
     save("theme", root.dataset.theme);
   }
-  if (button.id === "system") {
-    $("metrics").hidden = !$("metrics").hidden;
-    button.setAttribute("aria-expanded", !$("metrics").hidden);
-    return;
-  }
   render();
   if (provider || next) document.querySelector(provider ? `[data-provider="${provider}"]` : `[data-mode="${next}"]`)?.focus({preventScroll:true});
 });
 document.addEventListener("change", ({ target }) => {
+  if (!target.closest("#quota")) return;
   if (target.id === "family") family = target.value;
   if (target.id === "pace") pace = Number(target.value);
   if (target.id === "overlay") overlay = target.checked;
@@ -149,17 +147,21 @@ document.addEventListener("change", ({ target }) => {
   $(target.id)?.focus({preventScroll:true});
 });
 compact.addEventListener("change", render);
+let timer, deferred = false;
 async function refresh() {
+  clearTimeout(timer);
+  $("retry").disabled = true;
   try {
     const next = await overview();
-    if (data?.now !== next.now || !$("metrics").hidden) {
-      data = next;
-      render();
-    } else data = next;
+    const changed = deferred || data?.now !== next.now || location.hash === "#/system";
+    data = next;
+    deferred = changed && document.activeElement?.id === "filter";
+    if (changed && !deferred) render();
   } catch {
     data = null;
     render();
   }
-  if (!data?.demo) setTimeout(refresh, 30_000);
+  $("retry").disabled = false;
+  if (!data?.demo) timer = setTimeout(refresh, 30_000);
 }
 refresh();

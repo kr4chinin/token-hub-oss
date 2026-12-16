@@ -4,6 +4,8 @@
     { "provider": "grok", "id": "Personal", "source": "cli" },
     { "provider": "claude", "id": "Studio", "source": "statusline" },
     { "provider": "claude", "id": "Travel", "weight": 0.5, "weeklyRemaining": 30 },
+    { "provider": "copilot", "id": "Projects", "budget": 1000, "spent": 520 },
+    { "provider": "cursor", "id": "Design", "monthlyRemaining": 26 },
     { "provider": "antigravity", "id": "Lab", "gemini": { "weeklyRemaining": 81 }, "claude": { "weeklyRemaining": 24 } }
   ]
 }

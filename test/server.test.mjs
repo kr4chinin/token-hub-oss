@@ -87,7 +87,7 @@ test("a changed snapshot is re-read, history is private and survives a restart",
 
 test("demo is deterministic and the HTTP surface is read-only", async t => {
   const data = await demo(now);
-  assert.equal(data.accounts.length, 7);
+  assert.equal(data.accounts.length, 9);
   assert.equal(data.history.length, 961);
   assert.equal(data.history.at(-1).ts, now);
   assert.ok(data.accounts.every(a => a.source === "snapshot"));
@@ -97,14 +97,14 @@ test("demo is deterministic and the HTTP surface is read-only", async t => {
   await once(server, "listening");
   t.after(() => server.close());
   const get = (path, opts) => fetch("http://127.0.0.1:" + server.address().port + path, opts);
-  for (const path of ["/", "/app.js", "/source.js", "/style.css", "/charts.js", "/icons.js", "/chart.css", "/healthz"]) {
+  for (const path of ["/", "/app.js", "/source.js", "/style.css", "/charts.js", "/icons.js", "/chart.css", "/providers.js", "/workspace.js", "/workspace.css", "/healthz"]) {
     const response = await get(path);
     assert.equal(response.status, 200, path);
     await response.text();
   }
   const overview = await get("/api/overview");
   assert.equal(overview.headers.get("cache-control"), "no-store");
-  assert.equal((await overview.json()).accounts.length, 7);
+  assert.equal((await overview.json()).accounts.length, 9);
   assert.equal((await get("/api/overview", { headers: { Origin: "https://example.org" } })).status, 403);
   assert.equal((await get("/", { method: "POST" })).status, 405);
   for (const path of ["/.git/config", "/example.json", "/server.mjs"]) assert.equal((await get(path)).status, 404);
