@@ -72,6 +72,8 @@ export async function collect(config, now, read = probe) {
     let r;
     try { r = source === "cli" ? await read(provider, now) : snapshot(row, now); }
     catch { r = null; }
+    if (provider === "codex" && source === "cli" && row.weight === undefined &&
+        r?.planType?.toLowerCase() === "promax") result.quotaWeight = 2.5;
     const weekly = pct(r?.seven_day_pct), short = pct(r?.five_hour_pct);
     return { ...result, probe_ok: weekly != null || short != null,
       seven_day_pct: weekly, five_hour_pct: short, seven_day_reset: reset(r?.seven_day_reset, now) };

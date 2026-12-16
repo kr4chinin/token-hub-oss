@@ -2,7 +2,7 @@
 
 **Will your coding quota last until the next reset?** Track weekly balances across Claude, Codex, Antigravity and Grok. See when each account refills and how the answer changes if you double your pace.
 
-[Download v0.1.0](https://github.com/kr4chinin/token-hub-oss/releases/tag/v0.1.0) · [Connect your data](#connect-your-data) · [How forecasting works](#how-forecasting-works) · [MIT](LICENSE)
+[Download v0.1.1](https://github.com/kr4chinin/token-hub-oss/releases/tag/v0.1.1) · [Connect your data](#connect-your-data) · [How forecasting works](#how-forecasting-works) · [MIT](LICENSE)
 
 ![Dark dashboard with seven fictional accounts, recorded quota and upcoming weekly resets](docs/images/overview.png)
 
@@ -70,7 +70,7 @@ Use this format for a manual reading or have your own exporter atomically replac
 - Use 1–24 entries. Each `id` is a display alias unique within its provider. Start with a letter or digit and use up to 32 ASCII letters, digits, spaces, underscores or hyphens. Avoid names inherited from `Object.prototype`.
 - Enter **remaining** percentages from 0 to 100. Zero means empty. Missing weekly readings are excluded from both the balance and capacity. The five-hour window is shown separately.
 - Add an optional `resetAt` ISO timestamp with a timezone next to `weeklyRemaining`, inside each family for Antigravity. Replace expired snapshots with new readings. Without a reset time, a snapshot remains unchanged until you update it and the forecast assumes no refill.
-- `weight` defaults to 1 and may range from 0.01 to 100. It describes weekly capacity relative to your reference plan. Choose a reference separately for each provider. It is a manual estimate, independent of billing.
+- `weight` may range from 0.01 to 100. If omitted, Codex CLI readings tagged `promax` use 2.5 (250%). All other readings default to 1. An explicit weight always wins, including `1`. It describes weekly capacity relative to your reference plan. Choose a reference separately for each provider. It is a manual estimate, independent of billing.
 
 ## Read the numbers
 
@@ -82,7 +82,7 @@ For a plan you estimate has 2.5 times the reference capacity, set `"weight": 2.5
 
 ## How forecasting works
 
-Token Hub measures declines per account so one refill cannot erase another account’s spending. It prefers the last three hours, falls back to a longer observed average and finally estimates from the current weekly balance. Sparse or infrequently updated snapshots make that estimate less useful.
+Token Hub measures declines per account so one refill cannot erase another account’s spending. It ignores transitions between different weights on the same account, excludes sampling gaps longer than 64 minutes from measured time and prefers the last three hours. It falls back to a longer observed average and finally estimates from the current weekly balance. Sparse or infrequently updated snapshots make that estimate less useful.
 
 The projection spends the account with the earliest known reset first, refills it on schedule and repeats known resets weekly. It ignores short-window throttles. **Half pace** and **Double pace** change only the simulation. The app never routes requests or switches accounts. Use this as a planning estimate, not a provider guarantee.
 

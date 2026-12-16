@@ -158,3 +158,30 @@ test("a full refill cannot hide a drop on the smaller plan", () => {
   assert.equal(raw.burn.rate, 10);
   assert.equal(raw.drain.peakBar.rate, 10);
 });
+
+test("sleep cannot masquerade as measured idle time or dilute valid observations", () => {
+  const options = { burnWindowHours: 3, history: [sample(3, 85, 100)] };
+  const gap = model([account("a", 80)], options);
+  assert.notEqual(gap.burn.source, "recorded");
+  assert.ok(gap.burn.rate > 0);
+  assert.ok(gap.projection.poolEmptyAt > now);
+  options.history.push(sample(0.5, 25, 100));
+  const after = model([account("a", 80)], options);
+  assert.equal(after.burn.rate, 10);
+  assert.equal(after.burn.source, "history");
+  const idle = model([account("a", 75)], options);
+  assert.equal(idle.burn.rate, 0);
+});
+
+test("weight swaps cannot invent consumption or hide a third account's drop", () => {
+  const point = { ts: now - hour, claude: { capacity: 250, accounts: [
+    { id: "a", rem: 80, weight: 1 }, { id: "b", rem: 80, weight: 0.5 },
+    { id: "c", rem: 70, weight: 1 },
+  ] } };
+  const rows = [{ ...account("a", 20), quotaWeight: 0.5 }, account("b", 20), account("c", 30)];
+  assert.equal(model(rows, { history: [point] }).burn.rate, 0);
+  rows[2] = account("c", 40);
+  const result = model(rows, { history: [point] });
+  assert.equal(result.burn.rate, 10);
+  assert.equal(result.drain.peakBar.rate, 10);
+});

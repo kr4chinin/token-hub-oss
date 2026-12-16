@@ -111,3 +111,15 @@ test("demo is deterministic and the HTTP surface is read-only", async t => {
   state = null;
   assert.equal((await get("/api/overview")).status, 503);
 });
+
+test("Codex promax defaults to 250% only for CLI readings and respects overrides", async () => {
+  const read = async () => ({ planType: "promax", seven_day_pct: 36 });
+  const [auto, manual] = await collect({ accounts: [cli, { ...row, provider: "codex", weight: undefined }] }, now, read);
+  assert.equal(auto.quotaWeight, 2.5);
+  assert.equal(manual.quotaWeight, 1);
+  assert.equal(sample([auto], now).codex.capacity, 250);
+  const [fixed] = await collect({ accounts: [{ ...cli, weight: 1 }] }, now, read);
+  assert.equal(fixed.quotaWeight, 1);
+  const [other] = await collect({ accounts: [cli] }, now, async () => ({ planType: "pro", seven_day_pct: 0 }));
+  assert.equal(other.quotaWeight, 1);
+});

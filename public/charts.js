@@ -98,7 +98,7 @@ export function extractHistorySeries(history, provider, agFamily = "claude", acc
     }
     if (!slice || !slice.capacity || slice.capacity <= 0) continue;
     const rows = slice.accounts || [];
-    const acctMap = Object.create(null), accountPct = Object.create(null);
+    const acctMap = Object.create(null), weights = Object.create(null), accountPct = Object.create(null);
     let cap = 0, rem = 0;
     for (const a of rows) {
       if (!a || !Number.isFinite(a.rem)) continue;
@@ -111,55 +111,53 @@ export function extractHistorySeries(history, provider, agFamily = "claude", acc
       if (a.id != null) {
         acctMap[a.id] = a.rem * weight;
         accountPct[a.id] = a.rem;
+        weights[a.id] = weight;
       }
     }
     if (!rows.length) {
       cap = slice.capacity;
       rem = slice.remaining;
     }
-    if (cap > 0 && Number.isFinite(rem)) pts.push({ ts: h.ts, rem, cap, accounts: acctMap, accountPct });
+    if (cap > 0 && Number.isFinite(rem)) pts.push({ ts: h.ts, rem, cap, accounts: acctMap, weights, accountPct });
   }
   pts.sort((a, b) => a.ts - b.ts);
   return pts;
 }
 
-// A refill on one account must not cancel simultaneous spending on another.
-function measuredDrop(prev, next, maxGap) {
-  if (prev.cap !== next.cap || next.ts - prev.ts > maxGap) return 0;
-  const keys = Object.keys(prev.accounts);
-  if (!keys.length || !Object.keys(next.accounts).length) return Math.max(0, prev.rem - next.rem);
-  return keys.reduce((sum, id) => sum + (Object.hasOwn(next.accounts, id)
-    ? Math.max(0, prev.accounts[id] - next.accounts[id]) : 0), 0);
+// A pause in sampling is unknown time. Count only the duration we measured.
+// Compare matching plans per alias even when the total capacity stays constant.
+function measuredRate(points) {
+  let drops = 0, duration = 0;
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1], next = points[i];
+    const elapsed = next.ts - prev.ts;
+    if (elapsed <= 0 || elapsed > GAP_BREAK_MS * 4) continue;
+    const keys = Object.keys(prev.accounts);
+    if (!keys.length || !Object.keys(next.accounts).length) {
+      if (prev.cap !== next.cap) continue;
+      drops += Math.max(0, prev.rem - next.rem);
+    } else {
+      for (const id of keys) {
+        if (!Object.hasOwn(next.accounts, id) || prev.weights[id] !== next.weights[id]) continue;
+        drops += Math.max(0, prev.accounts[id] - next.accounts[id]);
+      }
+    }
+    duration += elapsed;
+  }
+  return { duration, rate: duration ? drops / (duration / HOUR_MS) : 0 };
 }
 
 function computeBurnRate(recordedPts, activeAccounts, nowMs, burnWindowHours) {
-  const sumDrops = (pts) => {
-    let drops = 0;
-    for (let i = 1; i < pts.length; i++) {
-      drops += measuredDrop(pts[i - 1], pts[i], GAP_BREAK_MS * 4);
-    }
-    return drops;
-  };
-
-  // Tier 1: selected 1h / 3h / 6h window with >= 50% coverage
   const winMs = burnWindowHours * HOUR_MS;
-  const winStart = nowMs - winMs;
-  const winPts = recordedPts.filter((p) => p.ts >= winStart && p.ts <= nowMs + 60_000);
-  if (winPts.length >= 2) {
-    const spanMs = winPts[winPts.length - 1].ts - winPts[0].ts;
-    if (spanMs >= winMs * 0.5) {
-      const rate = sumDrops(winPts) / (spanMs / HOUR_MS);
-      return { rate, source: "recorded", label: `Burn, last ${burnWindowHours}h`, suffix: "" };
-    }
+  const winPts = recordedPts.filter(p => p.ts >= nowMs - winMs && p.ts <= nowMs + 60_000);
+  const recent = measuredRate(winPts);
+  const label = `Burn, last ${burnWindowHours}h`;
+  if (recent.duration >= winMs * 0.5) {
+    return { rate: recent.rate, source: "recorded", label, suffix: "" };
   }
-
-  // Tier 2: full recorded history if >= 30 minutes
-  if (recordedPts.length >= 2) {
-    const spanMs = recordedPts[recordedPts.length - 1].ts - recordedPts[0].ts;
-    if (spanMs >= 30 * 60 * 1000) {
-      const rate = sumDrops(recordedPts) / (spanMs / HOUR_MS);
-      return { rate, source: "history", label: `Burn, last ${burnWindowHours}h`, suffix: "hist avg" };
-    }
+  const full = measuredRate(recordedPts);
+  if (full.duration >= 30 * 60_000) {
+    return { rate: full.rate, source: "history", label, suffix: "hist avg" };
   }
 
   // Tier 3: add each account's weekly average in baseline points/hour.
@@ -295,13 +293,8 @@ function computeDrainSeries(recordedPts, startMs, nowMs, burnWindowHours) {
     const hEnd = Math.min(h + HOUR_MS, nowMs);
     const slice = recordedPts.filter((p) => p.ts >= h && p.ts <= hEnd);
     if (slice.length < 2) continue;
-    const spanMs = slice[slice.length - 1].ts - slice[0].ts;
-    if (spanMs < 5 * 60 * 1000) continue;
-    let drops = 0;
-    for (let i = 1; i < slice.length; i++) {
-      drops += measuredDrop(slice[i - 1], slice[i], GAP_BREAK_MS * 2);
-    }
-    const rate = drops / (spanMs / HOUR_MS);
+    const { duration, rate } = measuredRate(slice);
+    if (duration < 5 * 60_000) continue;
     bars.push({ ts: h, midTs: h + HOUR_MS / 2, rate });
   }
 
@@ -360,6 +353,7 @@ export function buildPoolModel({ provider, accounts, history, nowMs, windowStart
   const exhaustedCount = validActive.filter((a) => a.rem === 0).length;
 
   const rawHist = extractHistorySeries(history, provider, agFamily, accounts);
+  const liveWeights = Object.fromEntries(validActive.map(a => [a.id, a.weight ?? 1]));
   const liveAccountsMap = {};
   for (const a of validActive) liveAccountsMap[a.id] = Math.round(a.rem * 10) / 10;
 
@@ -368,7 +362,7 @@ export function buildPoolModel({ provider, accounts, history, nowMs, windowStart
   if (validActive.length > 0) {
     const last = recordedAll[recordedAll.length - 1];
     if (!last || last.cap !== capacity || nowMs - last.ts > 30_000) {
-      recordedAll.push({ ts: nowMs, rem: Math.round(totalRemaining * 10) / 10, cap: capacity, accounts: liveAccountsMap, isSyntheticNow: true });
+      recordedAll.push({ ts: nowMs, rem: Math.round(totalRemaining * 10) / 10, cap: capacity, accounts: liveAccountsMap, weights: liveWeights, isSyntheticNow: true });
     }
   }
 
